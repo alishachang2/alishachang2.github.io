@@ -115,15 +115,91 @@ function renderExperience(list) {
   ])));
 }
 
+/* ---------- course assignments ---------- */
+
+function renderAssignments(list = []) {
+  $('#assignments-count').textContent = pad(list.length);
+  $('#assignment-list').append(...list.map(c => el('div', { class: 'card class-card reveal' }, [
+    el('div', { class: 'class-head' }, [
+      el('span', { class: 'class-code', text: c.code }),
+      el('span', { class: 'class-title', text: c.title }),
+      el('span', { class: 'class-sub', text: [c.school, c.language].filter(Boolean).join(' · ') })
+    ]),
+    c.description ? el('p', { class: 'class-desc', text: c.description }) : null,
+    c.labs && c.labs.length ? el('div', { class: 'class-labs' }, c.labs.map(l =>
+      el('a', { class: 'lab-chip', href: l.href, target: '_blank', rel: 'noopener' },
+        [l.label + ' ', el('span', { class: 'arrow-sm', text: '↗' })]))) : null,
+    c.link ? el('div', {}, [linkBtn('All labs', c.link, 'btn-ghost')]) : null
+  ])));
+}
+
 /* ---------- about & background ---------- */
 
-function renderAbout(about) {
+/** Everything on the page that uses a given skill: projects (by stack/tags),
+ *  course assignments (by language), and coursework cards (by note). Exact, case-insensitive. */
+function findSkillUses(skill, data) {
+  const s = skill.toLowerCase();
+  const has = (list) => (list || []).some(x => String(x).toLowerCase() === s);
+  return {
+    projects: data.projects.filter(p => has(p.stack) || has(p.tags)),
+    assignments: (data.assignments || []).filter(c => has([c.language])),
+    coursework: data.about.cards.flatMap(c => c.items).filter(i => has([i.note]))
+  };
+}
+
+function renderSkillPanel(skill, uses, openModal) {
+  const groups = [];
+  if (uses.projects.length) groups.push(['Projects', uses.projects.map(p => {
+    const b = el('button', { class: 'use-link', type: 'button' },
+      [p.title + ' ', el('span', { class: 'arrow-sm', text: '↗' })]);
+    b.addEventListener('click', () => openModal(p));
+    return b;
+  })]);
+  if (uses.assignments.length) groups.push(['Course assignments', uses.assignments.map(c =>
+    el('a', { class: 'use-link', href: c.link || '#assignments', target: c.link ? '_blank' : null, rel: 'noopener' },
+      [`${c.code} · ${c.title} `, el('span', { class: 'arrow-sm', text: '↗' })]))]);
+  if (uses.coursework.length) groups.push(['Coursework', uses.coursework.map(i =>
+    el('span', { class: 'use-text', text: i.label }))]);
+
+  return [
+    el('span', { class: 'group-name', text: `Used in · ${skill}` }),
+    ...groups.map(([name, items]) => el('div', { class: 'use-group' }, [
+      el('span', { class: 'use-kind', text: name }),
+      el('div', { class: 'use-items' }, items)
+    ]))
+  ];
+}
+
+function renderAbout(about, data, openModal) {
   $('#about-text').textContent = about.paragraph;
+
+  const panel = el('div', { class: 'skill-panel', hidden: true });
+  let activeBtn = null;
 
   $('#skills-grid').append(...about.skills.map(g => el('div', { class: 'skill-group' }, [
     el('span', { class: 'group-name', text: g.name }),
-    el('div', { class: 'items' }, g.items.map(t => el('span', { text: t })))
+    el('div', { class: 'items' }, g.items.map(t => {
+      const uses = findSkillUses(t, data);
+      const total = uses.projects.length + uses.assignments.length + uses.coursework.length;
+      if (!total) return el('span', { class: 'skill', text: t });
+
+      const btn = el('button', { class: 'skill is-clickable', type: 'button', 'aria-expanded': 'false' }, [
+        t, el('span', { class: 'skill-count', text: total })
+      ]);
+      btn.addEventListener('click', () => {
+        const closing = activeBtn === btn;
+        if (activeBtn) { activeBtn.classList.remove('is-active'); activeBtn.setAttribute('aria-expanded', 'false'); }
+        activeBtn = closing ? null : btn;
+        panel.hidden = closing;
+        if (closing) return;
+        btn.classList.add('is-active');
+        btn.setAttribute('aria-expanded', 'true');
+        panel.replaceChildren(...renderSkillPanel(t, uses, openModal));
+      });
+      return btn;
+    }))
   ])));
+  $('#skills-grid').after(panel);
 
   $('#about-side').append(...about.cards.map(c => el('div', { class: 'card bg-card reveal' }, [
     el('h3', { class: 'label', text: c.name }),
@@ -328,7 +404,8 @@ async function init() {
   renderIntro(data.profile, data.contacts);
   renderProjects(data.projects, openModal);
   renderExperience(data.experience);
-  renderAbout(data.about);
+  renderAssignments(data.assignments);
+  renderAbout(data.about, data, openModal);
   renderCreative(data.creative);
   renderFooter(data.profile);
 
